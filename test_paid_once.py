@@ -2,6 +2,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 
 import httpx
 import pytest
@@ -197,8 +198,15 @@ def test_the_request_arrives_whole_and_the_key_goes_with_it(ledger):
     assert (path, body, headers["idempotency-key"]) == ("/call", b'{"to":1}', "order 17")
 
 
-def test_two_workers_with_the_same_order(ledger):
-    gate, sent, blocked = threading.Barrier(8), [], []
+def test_two_workers_with_the_same_order(ledger, monkeypatch):
+    gate, sent, blocked, last = threading.Barrier(8), [], [], Ledger._last
+
+    def look_then_wait(db, key):  # without a lock, all eight would now have seen "free"
+        found = last(db, key)
+        time.sleep(0.05)
+        return found
+
+    monkeypatch.setattr(Ledger, "_last", staticmethod(look_then_wait))
 
     class Slow(httpx.BaseTransport):
         def handle_request(self, request):
